@@ -1,0 +1,8 @@
+model.pkl
+model_results.json
+data/
+*.csv
+__pycache__/
+.streamlit/
+.env
+*.pyc
