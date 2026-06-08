@@ -1,10 +1,10 @@
 """
 train_model.py
 --------------
-Generates synthetic credit card fraud data (Kaggle-compatible structure),
-trains a Logistic Regression, Random Forest, XGBoost, and a Voting Ensemble,
-then saves the best model + metadata to disk.
-
+Loads the Kaggle Credit Card Fraud dataset,
+trains Logistic Regression, Random Forest,
+XGBoost and a Voting Ensemble,
+then saves the model and metadata.
 Run:
     python train_model.py
 """
@@ -26,42 +26,16 @@ from xgboost import XGBClassifier
 
 np.random.seed(42)
 
-# ── 1. Generate synthetic dataset ─────────────────────────────────────────────
-print("📊 Generating synthetic dataset...")
+# ── 1. load dataset ─────────────────────────────────────────────
+print("THIS IS THE NEW KAGGLE VERSION")
 
-N_LEGIT = 28000
-N_FRAUD = 500
+df = pd.read_csv("data/creditcard.csv")
 
-def make_legit(n):
-    data = {}
-    for i in range(1, 29):
-        data[f'V{i}'] = np.random.normal(0, 1, n)
-    data['Time']   = np.random.uniform(0, 172800, n)   # 0–48h in seconds
-    data['Amount'] = np.abs(np.random.exponential(80, n))
-    data['Class']  = 0
-    return pd.DataFrame(data)
-
-def make_fraud(n):
-    data = {}
-    # Fraud has distinct patterns in several V-features
-    shifts = {3: -3.5, 4: 3.2, 7: -2.8, 10: 2.5, 11: -3.0,
-              12: 3.8, 14: -4.0, 16: 2.2, 17: -3.5, 20: 2.0}
-    for i in range(1, 29):
-        shift = shifts.get(i, 0)
-        data[f'V{i}'] = np.random.normal(shift, 1.2, n)
-    # Fraud: small amounts (testing cards) OR large amounts
-    small = np.abs(np.random.exponential(10, n // 2))
-    large = np.abs(np.random.exponential(300, n - n // 2))
-    data['Amount'] = np.concatenate([small, large])
-    data['Time']   = np.random.uniform(0, 172800, n)
-    data['Class']  = 1
-    return pd.DataFrame(data)
-
-df = pd.concat([make_legit(N_LEGIT), make_fraud(N_FRAUD)], ignore_index=True)
-df  = df.sample(frac=1, random_state=42).reset_index(drop=True)
-
-print(f"   Total: {len(df):,} rows | Fraud: {df.Class.sum()} ({df.Class.mean()*100:.2f}%)")
-
+print(
+    f"   Total: {len(df):,} rows | "
+    f"Fraud: {df.Class.sum()} "
+    f"({df.Class.mean()*100:.3f}%)"
+)
 # ── 2. Feature engineering ────────────────────────────────────────────────────
 print("🔧 Engineering features...")
 
@@ -95,10 +69,19 @@ print("🤖 Training models...")
 lr = LogisticRegression(max_iter=1000, class_weight='balanced', random_state=42)
 rf = RandomForestClassifier(n_estimators=100, class_weight='balanced',
                              max_depth=12, random_state=42, n_jobs=-1)
-xgb = XGBClassifier(n_estimators=100, max_depth=6, learning_rate=0.1,
-                     scale_pos_weight=N_LEGIT/N_FRAUD,
-                     use_label_encoder=False, eval_metric='logloss',
-                     random_state=42, n_jobs=-1)
+fraud_count = y_train.sum()
+legit_count = len(y_train) - fraud_count
+xgb = XGBClassifier(
+    n_estimators=300,
+    max_depth=5,
+    learning_rate=0.05,
+    subsample=0.8,
+    colsample_bytree=0.8,
+    scale_pos_weight=legit_count / fraud_count,
+    eval_metric='logloss',
+    random_state=42,
+    n_jobs=-1
+)
 
 lr.fit(X_res, y_res)
 rf.fit(X_res, y_res)
@@ -170,11 +153,10 @@ bundle = {
         'f1s':        f1s.tolist()
     }
 }
-
-with open('model.pkl', 'wb') as f:
+with open('models/model.pkl', 'wb') as f:
     pickle.dump(bundle, f)
 
-with open('model_results.json', 'w') as f:
+with open('models/model_results.json', 'w') as f:
     json.dump(results, f, indent=2)
 
 print("✅ Saved: model.pkl, model_results.json")
